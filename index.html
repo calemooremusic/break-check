@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Break check</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--fg:#10222e;--mut:#5d7280;--line:#d9e2e8;--good:#0f8a5f;--bad:#c4382d;--gb:#dff3ea;--bb:#fbe4e1;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1a22;--card:#152731;--fg:#e6eef2;--mut:#8ea5b3;--line:#27404d;--good:#4fd1a0;--bad:#ff7d70;--gb:#12362b;--bb:#3d1c19}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,sans-serif}
+main{max-width:640px;margin:0 auto;padding:14px}h1{font-size:1.3rem;margin:4px 0 12px}h2{font-size:1rem;margin:0 0 8px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+#res{border-radius:12px;padding:14px;margin-bottom:12px;background:var(--gb);border:2px solid var(--good)}#res.bad{background:var(--bb);border-color:var(--bad)}
+.big{font-size:2.1rem;font-weight:800;color:var(--good)}.bad .big{color:var(--bad)}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{display:block;font-size:.8rem;color:var(--mut);margin:6px 0 2px}
+input,select,textarea,button{font:inherit;width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+textarea{min-height:70px}button{width:auto;margin-top:8px}.row{border-top:1px solid var(--line);padding:8px 0}.nm{font-size:.88rem;font-weight:600}
+.ctl{display:flex;gap:6px;align-items:center;margin-top:4px}.ctl input[type=checkbox]{width:22px;height:22px;flex:none}.ctl input[type=number]{width:84px;flex:none}.ctl select{flex:1;min-width:0}
+.warn{color:var(--bad);font-size:.8rem;margin-top:3px}.mut{color:var(--mut);font-size:.8rem}table{width:100%;font-size:.85rem;border-collapse:collapse;margin-top:8px}td,th{text-align:left;padding:3px 4px}
+</style></head><body><main>
+<h1>Break check</h1>
+<div id="res">Add the prize list and screenshots to see results.</div>
+<div class="c"><h2>1. Prize list</h2>
+<label for="list">Paste the show notes (prizes and instant hits)</label><textarea id="list"></textarea>
+<button id="go">Match cards</button> <span class="mut" id="upd">Loading prices…</span>
+<div id="rows"></div></div>
+<div class="c"><h2>2. Screenshots</h2>
+<label for="shots">Shop panel top, bottom of the Available list, top of the Sold list</label>
+<input id="shots" type="file" accept="image/*" multiple><button id="read">Read screenshots</button>
+<p class="mut" id="rs"></p></div>
+<div class="c"><h2>3. Check what was read</h2><div class="g">
+<div><label for="avail">Spots left (Available)</label><input id="avail" type="number" inputmode="numeric"></div>
+<div><label for="floorN">Floor cards left</label><input id="floorN" type="number" inputmode="numeric"></div>
+<div><label for="floorV">Floor card value ($)</label><input id="floorV" type="number" step="0.01" inputmode="decimal"></div>
+<div><label for="ship">Shipping + tax per spot ($)</label><input id="ship" type="number" step="0.01" inputmode="decimal" value="0"></div>
+<div><label for="real">Realization % (net after selling)</label><input id="real" type="number" inputmode="numeric" value="80"></div></div>
+<label for="fsets">Floor value helper: set codes the floor cards come from</label><input id="fsets" type="text" placeholder="OP01 OP02 ... EB05">
+<div class="g"><div><label for="frar">Rarity</label><select id="frar"><option>SR</option><option>R</option><option>R+SR</option></select></div><div><label>&nbsp;</label><button id="fcalc" style="margin:0;width:100%">Average these</button></div></div>
+<p class="mut" id="fnote"></p>
+<label for="sn">Number sale prices</label><textarea id="sn"></textarea>
+<label for="si">Instant hit sale prices</label><textarea id="si"></textarea>
+<label for="sf">Floor sale prices</label><textarea id="sf"></textarea></div>
+</main>
+<script>
+var $=function(i){return document.getElementById(i)},S={idx:{},rows:[],cards:[]};
+function num(v){var x=parseFloat(v);return isNaN(x)?0:x}
+function avg(a){return a.length?a.reduce(function(s,x){return s+x},0)/a.length:0}
+function nums(s){return(s.match(/\d+(\.\d+)?/g)||[]).map(Number)}
+function norm(n){return n.toUpperCase().replace(/[^A-Z0-9]/g,"")}
+function px(c){for(var k in c.px)if(c.px[k]!=null)return c.px[k];return null}
+function isBase(n){return!/\((?!\d+\)|[A-Z]+\d+-\d+\))/.test(n)}
+function code(u){var m,c=null,re=/\b(OP|EB|ST|PRB)-?(\d{2})-?(\d{3})\b/g;while(m=re.exec(u))c=m[1]+m[2]+m[3];if(!c&&(m=/\bP-?(\d{3})\b/.exec(u)))c="P"+m[1];return c}
+function save(){try{localStorage.setItem("bc",JSON.stringify({l:$("list").value,r:$("real").value,s:$("fsets").value,q:$("frar").value}))}catch(e){}}
+try{var sv=JSON.parse(localStorage.getItem("bc")||"null");if(sv){$("list").value=sv.l||"";$("real").value=sv.r||80;$("fsets").value=sv.s||"";$("frar").value=sv.q||"SR"}}catch(e){}
+fetch("data/cards.json").then(function(r){return r.json()}).then(function(d){S.cards=d.cards;d.cards.forEach(function(c){(S.idx[norm(c.num)]=S.idx[norm(c.num)]||[]).push(c)});$("upd").textContent="Prices from "+d.updated.slice(0,10);if($("list").value)parse()}).catch(function(){$("upd").textContent="Couldn’t load data/cards.json"});
+function setPrice(r){var p=px(r.cands[r.sel]);r.price=p==null?"":p;if(p==null&&!r.flag)r.flag="No market price yet";if(p>100&&!r.flag)r.flag="High price. Confirm this is the right version."}
+function choose(r,u){var aa=/\bAAL?\b/.test(u),bad=/Manga|Gold|Stamped|Signed|Textured/i,c=r.cands,w;
+if(!c.length){r.flag="No card found for this number";return}
+if(r.inst)w=c.filter(function(x){return/Gift/i.test(x.name)});
+else if(aa)w=c.filter(function(x){return/Alternate Art/i.test(x.name)&&!bad.test(x.name)}).concat(c.filter(function(x){return/Parallel/i.test(x.name)&&!bad.test(x.name)}));
+else w=c.filter(function(x){return isBase(x.name)});
+var none=!w.length;if(none)w=c;r.sel=c.indexOf(w[0]);
+var words=u.replace(/\b(AAL|SEC|ROUND)\b/g,"").split(/[^A-Z]+/).filter(function(x){return x.length>=3&&!/^(GIFT|COLLECTION|INSTANT)$/.test(x)});
+var nm=c[r.sel].name.toUpperCase();
+if(words.length&&!words.some(function(x){return nm.indexOf(x.slice(0,4))>-1||nm.indexOf(x.slice(1,5))>-1}))r.flag="Name doesn’t match this number. Check the notes.";
+else if(aa&&none)r.flag="No alt art found. Check the pick.";
+else if(c.length>3&&!r.inst)r.flag="Many versions. Check the pick.";
+setPrice(r)}
+function fixO(u){return u.replace(/\b(OP|EB|ST|PRB)([O0-9]{2})-?([O0-9]{3})\b/g,function(m,a,b,c){return a+b.replace(/O/g,"0")+"-"+c.replace(/O/g,"0")})}
+function clean(s){return s.replace(/[\\|<>{}~¢«»@©®_=^`]/g," ").replace(/[^\x20-\x7E]/g," ").replace(/\s+/g," ").trim()}
+function parse(){var mode="",rows=[];
+$("list").value.split("\n").forEach(function(raw){var u=clean(raw).toUpperCase(),tag=/^\[I\]/.test(u);u=core(fixO(u.replace(/^\[I\]\s*/,"")));var l=u;
+if(/INSTANT HITS/.test(u)){mode="i";return}if(u.length<4)return;
+var c=code(u),slab=/PSA|GOLD/.test(u);if(!c&&!slab)return;
+var r={t:l,inst:tag||mode=="i"||/GIFT COLLECTION/.test(u),on:true,price:"",cands:[],sel:0,flag:""};
+if(c&&!slab){r.cands=S.idx[c]||[];choose(r,u)}else r.flag="Enter a price (slab or bundle)";rows.push(r)});
+S.rows=rows;save();render();calc()}
+function render(){var b=$("rows");b.innerHTML="";S.rows.forEach(function(r){var d=document.createElement("div");d.className="row";
+var t=document.createElement("div");t.className="nm";t.textContent=(r.inst?"Instant: ":"")+r.t;d.appendChild(t);
+var k=document.createElement("div");k.className="ctl";var pi=document.createElement("input");
+if(r.inst){var cb=document.createElement("input");cb.type="checkbox";cb.checked=r.on;cb.title="Still available";cb.onchange=function(){r.on=cb.checked;calc()};k.appendChild(cb)}
+if(r.cands.length){var s=document.createElement("select");r.cands.forEach(function(c,i){var o=document.createElement("option"),p=px(c);o.value=i;o.textContent=c.name+" · "+(p==null?"n/a":"$"+p.toFixed(2));s.appendChild(o)});s.value=r.sel;s.onchange=function(){r.sel=+s.value;r.flag="";setPrice(r);pi.value=r.price;calc()};k.appendChild(s)}
+pi.type="number";pi.step="0.01";pi.inputMode="decimal";pi.placeholder="$";pi.value=r.price;pi.oninput=function(){r.price=pi.value;calc()};k.appendChild(pi);
+if(!r.cands.length){var a=document.createElement("a");a.textContent="eBay sold";a.target="_blank";a.rel="noopener";a.href="https://www.ebay.com/sch/i.html?_nkw="+encodeURIComponent(r.t.replace(/#\d+/,""))+"&LH_Sold=1&LH_Complete=1";k.appendChild(a)}
+d.appendChild(k);if(r.flag){var f=document.createElement("div");f.className="warn";f.textContent=r.flag;d.appendChild(f)}b.appendChild(d)})}
+function core(u){var m,e=-1,re=/\b(OP|EB|ST|PRB)-?(\d{2})-?(\d{3})\b/g;while(m=re.exec(u))e=m.index+m[0].length;if(e<0&&(m=/\bP-?\d{3}\b/.exec(u)))e=m.index+m[0].length;if(e>0)u=u.slice(0,e);var t=u.split(" ");while(t.length>1&&/^([A-Z0-9]{1,2}|[^A-Z0-9]+)$/.test(t[0]))t.shift();return t.join(" ").replace(/[^A-Z0-9)]+$/,"")}
+function prizeLines(shots){var order=[],mx={};shots.forEach(function(t){var cnt={},after=false;t.split("\n").forEach(function(l){var c=fixO(clean(l).toUpperCase());
+if(/INSTANT HITS/.test(c)){after=true;return}
+if(/RANDOM|BANDAI|QTY|\$|SHIPPING|GIVEY/.test(c))return;
+var cd=code(c);if(!(cd||/PSA|GOLD EMPER/.test(c)))return;
+var inst=after||/GIFT COLLECTION/.test(c),x=core(c),k=(inst?"I":"P")+(cd?cd+(/\bAAL?\b/.test(c)?"A":""):norm(x));
+cnt[k]=(cnt[k]||0)+1;if(!(k in mx)){mx[k]=0;order.push({k:k,c:(inst?"[I] ":"")+x})}});
+for(var k in cnt)mx[k]=Math.max(mx[k],cnt[k])});
+var out=[];order.forEach(function(o){for(var i=0;i<mx[o.k];i++)out.push(o.c)});return out}
+function apply(t,shots){var o={a:null,q:[],i:[],n:[],si:[],f:[]},m;
+var pl=prizeLines(shots),pn=0;if(pl.length>=5){$("list").value=pl.join("\n");parse();pn=S.rows.length}
+if(m=/Available\s*\(\s*(\d+)\s*\)/i.exec(t))o.a=+m[1];
+var re=/Qty[:;.]?\s*(\d+)/gi;while(m=re.exec(t))o.q.push(+m[1]);
+t.split("\n").forEach(function(l){var p=/\$\s?(\d+(?:\.\d\d)?)/.exec(l);
+if(/Instant/i.test(l)){var n=/Instant\s+(\w+)/i.exec(l);if(p)o.si.push(+p[1]);else if(n)o.i.push(n[1].toUpperCase());return}
+if(!p||/shipping/i.test(l))return;(/Random|Bandai|Shown/i.test(l)?o.f:o.n).push(+p[1])});
+if(o.a!=null)$("avail").value=o.a;if(o.q.length)$("floorN").value=o.q.reduce(function(s,x){return s+x},0);
+if(o.n.length)$("sn").value=o.n.join(" ");if(o.si.length)$("si").value=o.si.join(" ");if(o.f.length)$("sf").value=o.f.join(" ");
+if(o.i.length){S.rows.forEach(function(r){if(r.inst)r.on=o.i.some(function(n){return r.t.toUpperCase().indexOf(n.slice(0,4))>-1})});render()}
+$("rs").textContent="Read: "+(pn?pn+" prizes; ":"")+(o.a!=null?"Available "+o.a:"no Available count")+"; "+o.q.length+" floor groups; "+o.i.length+" instants left; sales: "+o.n.length+" numbers, "+o.si.length+" instants, "+o.f.length+" floor. Check section 3.";calc()}
+$("read").onclick=async function(){var fs=$("shots").files;if(!fs.length)return;
+try{var w=await Tesseract.createWorker("eng");await w.setParameters({tessedit_pageseg_mode:"6"});var t="",shots=[];
+for(var i=0;i<fs.length;i++){$("rs").textContent="Reading "+(i+1)+" of "+fs.length+"…";var bm=await createImageBitmap(fs[i]),c=document.createElement("canvas");c.width=bm.width*2;c.height=bm.height*2;c.getContext("2d").drawImage(bm,0,0,c.width,c.height);var x=(await w.recognize(c)).data.text;shots.push(x);t+=x+"\n"}
+await w.terminate();apply(t,shots)}catch(e){$("rs").textContent="Couldn’t read: "+e.message}};
+$("fcalc").onclick=function(){var sets=$("fsets").value.toUpperCase().split(/[\s,]+/).filter(Boolean).map(norm),ra=$("frar").value.split("+");
+var v=S.cards.filter(function(c){return sets.indexOf(norm(c.num).replace(/\d{3}$/,""))>-1&&ra.indexOf(c.rar)>-1&&isBase(c.name)&&px(c)!=null}).map(px);
+$("floorV").value=avg(v).toFixed(2);$("fnote").textContent=v.length+" base-printing cards averaged";save();calc()};
+function calc(){var real=num($("real").value)/100,N=num($("avail").value),fl=num($("floorN").value),ship=num($("ship").value);
+var prz=S.rows.filter(function(r){return!r.inst&&r.price!==""}).map(function(r){return+r.price}),miss=S.rows.filter(function(r){return!r.inst&&r.price===""}).length;
+var ir=S.rows.filter(function(r){return r.inst&&r.on}),ip=ir.filter(function(r){return r.price!==""}).map(function(r){return+r.price}),iN=ir.length,nN=Math.max(0,N-fl-iN);
+var sN=nums($("sn").value),sI=nums($("si").value),sF=nums($("sf").value),all=sN.concat(sI,sF),pool=avg(all);
+var vN=avg(prz)*real,vI=avg(ip)*real,vF=num($("floorV").value)*real,cN=sN.length?avg(sN):pool,cI=sI.length?avg(sI):pool,cF=sF.length?avg(sF):pool;
+var R=$("res");if(!N||!all.length||!prz.length){R.className="";R.textContent="Add the prize list and screenshots to see results.";return}
+var ev=(nN*vN+iN*vI+fl*vF)/N,cost=(nN*cN+iN*cI+fl*cF)/N+ship,ret=(ev/cost-1)*100;R.className=ret>=0?"":"bad";
+function m(x){return"$"+x.toFixed(2)}
+function line(n,k,v,c){return"<tr><td>"+n+"</td><td>"+k+"</td><td>"+m(v)+"</td><td>"+m(c+ship)+"</td></tr>"}
+R.innerHTML="<div class='big'>"+(ret>=0?"+":"")+ret.toFixed(0)+"% expected return</div><div>A random spot is worth about "+m(ev)+" and costs about "+m(cost)+". "+(ev-ship>0?"Break-even bid: "+m(ev-ship)+".":"No bid breaks even.")+" Chance a spot is a number: "+(nN/N*100).toFixed(0)+"%.</div>"+
+"<table><tr><th></th><th>Left</th><th>Worth</th><th>Pay</th></tr>"+line("Numbers",nN,vN,cN)+line("Instants",iN,vI,cI)+line("Floor",fl,vF,cF)+"</table>"+
+(miss?"<div class='warn'>"+miss+" prizes have no price, so numbers look worse than they are.</div>":"")+(!num($("floorV").value)?"<div class='warn'>Floor card value is empty.</div>":"");}
+$("go").onclick=parse;["avail","floorN","floorV","ship","real","sn","si","sf"].forEach(function(i){$(i).oninput=function(){save();calc()}});
+</script></body></html>
